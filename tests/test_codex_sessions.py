@@ -259,6 +259,27 @@ class CodexSessionsTest(unittest.TestCase):
         row = next(line for line in result.stdout.splitlines() if "Current name" in line)
         self.assertRegex(row, r"\b2\b")
 
+    def test_numbered_compactions_survive_missing_earlier_records(self):
+        session_id = str(uuid.uuid4())
+        self.create_rollout(
+            session_id,
+            [
+                {"type": "compacted", "payload": {"window_number": 17}},
+                {"type": "message", "payload": {"text": '"window_number":999'}},
+                {"type": "compacted", "payload": {"window_number": 18}},
+            ],
+        )
+
+        result = self.run_script("--session", session_id, "--json")
+        hook = self.run_hook(
+            {"hook_event_name": "PostCompact", "session_id": session_id}
+        )
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(18, json.loads(result.stdout)["compactions"])
+        self.assertEqual(0, hook.returncode, hook.stderr)
+        self.assertIn("🔴 18 compactions", json.loads(hook.stdout)["systemMessage"])
+
     def test_default_shows_only_attached_non_archived_sessions(self):
         attached_id = str(uuid.uuid4())
         detached_id = str(uuid.uuid4())

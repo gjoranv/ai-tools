@@ -174,3 +174,9 @@ app-server daemon on macOS. For Codex 0.157 and later, daemon-loaded sessions
 are included only when their stored originator is `codex-tui`; sessions from
 Codex Desktop remain excluded. The on-disk formats under `~/.codex` are
 implementation details and may change in future Codex releases.
+
+Compaction counting was also checked against Codex CLI 0.178.0. Newer rollout
+records include a cumulative `window_number`, which preserves the count when
+earlier `compacted` records are absent. Older records without this field are
+counted individually, so their totals can be incomplete if earlier records are
+missing.
