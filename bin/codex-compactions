@@ -54,6 +54,7 @@ class Session:
     database_name: Optional[str] = None
     database_title: Optional[str] = None
     database_originator: Optional[str] = None
+    is_subagent: bool = False
     name: Optional[str] = None
     compactions: Optional[int] = None
 
@@ -129,6 +130,28 @@ def load_latest_names(index_path: Path) -> Dict[str, str]:
     return {session_id: value[2] for session_id, value in latest.items()}
 
 
+def rollout_is_subagent(path: Path) -> bool:
+    try:
+        lines = path.open(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+
+    with lines:
+        for line_number, line in enumerate(lines):
+            if line_number >= 20:
+                break
+            try:
+                record = json.loads(line)
+            except (json.JSONDecodeError, TypeError):
+                continue
+            if not isinstance(record, dict) or record.get("type") != "session_meta":
+                continue
+            payload = record.get("payload")
+            source = payload.get("source") if isinstance(payload, dict) else None
+            return isinstance(source, dict) and "subagent" in source
+    return False
+
+
 def load_sessions_from_database(home: Path) -> List[Session]:
     database = home / "state_5.sqlite"
     if not database.is_file():
@@ -151,6 +174,7 @@ def load_sessions_from_database(home: Path) -> List[Session]:
             "name": "name" if "name" in columns else "NULL",
             "title": "title" if "title" in columns else "NULL",
             "originator": "originator" if "originator" in columns else "NULL",
+            "thread_source": "thread_source" if "thread_source" in columns else "NULL",
         }
         query = """
             SELECT id, rollout_path,
@@ -159,7 +183,8 @@ def load_sessions_from_database(home: Path) -> List[Session]:
                    {archived} AS archived,
                    {name} AS name,
                    {title} AS title,
-                   {originator} AS originator
+                   {originator} AS originator,
+                   {thread_source} AS thread_source
               FROM threads
         """.format(**optional)
         rows = list(connection.execute(query))
@@ -188,6 +213,10 @@ def load_sessions_from_database(home: Path) -> List[Session]:
                 database_name=row["name"],
                 database_title=row["title"],
                 database_originator=row["originator"],
+                is_subagent=(
+                    row["thread_source"] == "subagent"
+                    or (row["thread_source"] is None and rollout_is_subagent(path))
+                ),
             )
         )
     return sessions
@@ -216,6 +245,7 @@ def load_sessions_from_rollouts(home: Path) -> List[Session]:
                 rollout_path=path,
                 updated_at=updated_at,
                 archived=False,
+                is_subagent=rollout_is_subagent(path),
             )
         )
     return sessions
@@ -654,7 +684,7 @@ def main() -> int:
             )
             return 1
     else:
-        selected = sessions
+        selected = [session for session in sessions if not session.is_subagent]
 
     if not selected:
         print("No terminal-attached Codex sessions found.")

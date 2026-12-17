@@ -102,6 +102,16 @@ class CodexSessionsTest(unittest.TestCase):
             env=self.script_environment(attached_paths=attached_paths),
         )
 
+    def assert_subagent_is_hidden_but_selectable(self, subagent_id):
+        listing = self.run_script()
+        selected = self.run_script("--session", subagent_id, "--json")
+
+        self.assertEqual(0, listing.returncode, listing.stderr)
+        self.assertIn("Parent session", listing.stdout)
+        self.assertNotIn("Subagent session", listing.stdout)
+        self.assertEqual(0, selected.returncode, selected.stderr)
+        self.assertEqual(subagent_id, json.loads(selected.stdout)["session_id"])
+
     def create_hook_session(self, count):
         session_id = str(uuid.uuid4())
         self.create_rollout(
@@ -314,6 +324,63 @@ class CodexSessionsTest(unittest.TestCase):
         self.assertIn("Attached session", result.stdout)
         self.assertNotIn("Detached session", result.stdout)
         self.assertNotIn("Archived session", result.stdout)
+
+    def test_rollout_subagent_is_hidden_but_selectable(self):
+        parent_id = str(uuid.uuid4())
+        subagent_id = str(uuid.uuid4())
+        self.create_rollout(parent_id, [{"type": "session_meta"}])
+        self.create_rollout(
+            subagent_id,
+            [
+                {
+                    "type": "session_meta",
+                    "payload": {
+                        "source": {
+                            "subagent": {
+                                "thread_spawn": {"parent_thread_id": parent_id}
+                            }
+                        }
+                    },
+                }
+            ],
+        )
+        self.write_index(
+            [
+                {"id": parent_id, "thread_name": "Parent session"},
+                {"id": subagent_id, "thread_name": "Subagent session"},
+            ]
+        )
+
+        self.assert_subagent_is_hidden_but_selectable(subagent_id)
+
+    def test_database_subagent_is_hidden_but_selectable(self):
+        parent_id = str(uuid.uuid4())
+        subagent_id = str(uuid.uuid4())
+        parent = self.create_rollout(parent_id, [{"type": "session_meta"}])
+        subagent = self.create_rollout(subagent_id, [{"type": "session_meta"}])
+        updated_at = int(time.time())
+        self.write_database(
+            [
+                (parent_id, str(parent), updated_at, 0, "Parent session", "", "codex-tui"),
+                (
+                    subagent_id,
+                    str(subagent),
+                    updated_at,
+                    0,
+                    "Subagent session",
+                    "",
+                    "codex-tui",
+                ),
+            ]
+        )
+        with sqlite3.connect(self.home / "state_5.sqlite") as connection:
+            connection.execute("ALTER TABLE threads ADD COLUMN thread_source TEXT")
+            connection.execute(
+                "UPDATE threads SET thread_source = 'subagent' WHERE id = ?",
+                (subagent_id,),
+            )
+
+        self.assert_subagent_is_hidden_but_selectable(subagent_id)
 
     def test_missing_index_uses_first_user_message(self):
         session_id = str(uuid.uuid4())

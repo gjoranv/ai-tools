@@ -27,7 +27,8 @@ bin/codex-compactions
 ```
 
 The default view shows up to 100 terminal-attached sessions, sorted by session
-name. It excludes detached sessions. Run `bin/codex-compactions --help` for all
+name. It excludes detached sessions and subagents. An attached subagent can still
+be selected by ID with `--session`. Run `bin/codex-compactions --help` for all
 options.
 
 To run `codex-compactions` from any directory, link it into a user-writable
